@@ -1,0 +1,7 @@
+"""Shared settings for the lyric OCR HTTP API."""
+
+DEFAULT_OCR_URL = "http://127.0.0.1:8872"
+OCR_PROTOCOL = 1
+MAX_PNG_BYTES = 12 * 1024 * 1024
+MAX_PNG_PIXELS = 24_000_000
+MAX_JSON_BYTES = 8 * 1024 * 1024

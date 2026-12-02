@@ -1,0 +1,19 @@
+services:
+  ocr:
+    build: .
+    platform: linux/amd64
+    ports:
+      - "127.0.0.1:8872:8872"
+    environment:
+      LYRIC_OCR_TOKEN: ${LYRIC_OCR_TOKEN:-}
+    volumes:
+      - ocr-models:/models
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8872/health', timeout=3).close()"]
+      interval: 15s
+      timeout: 5s
+      start_period: 180s
+      retries: 3
+
+volumes:
+  ocr-models:

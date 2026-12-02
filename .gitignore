@@ -1,0 +1,10 @@
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv*/
+.env
+.ocr-models/
+build/
+dist/
+*.opt
+*.lyrics.json

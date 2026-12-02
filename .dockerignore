@@ -1,0 +1,11 @@
+.git
+.venv*
+.env
+.ocr-models
+**/__pycache__
+*.egg-info
+build
+dist
+tests
+*.opt
+*.lyrics.json
