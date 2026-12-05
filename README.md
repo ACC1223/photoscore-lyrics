@@ -10,10 +10,23 @@
 
 ## 快速开始
 
+### 让 AI 一键部署
+
+把下面的提示词复制给有本机终端权限的 AI 助手。
+
+```text
+你是一名部署工程师。请根据 https://github.com/ACC1223/photoscore-lyrics 的 README，在本机部署 photoscore-lyrics 的桌面校订器和 PaddleOCR HTTP 服务。请直接执行部署并完成验收。
+
+1. 先探测操作系统、架构、Python、Docker、显卡及驱动，检查已有安装和 8872 端口占用。
+2. 优先复用健康且接口兼容的歌词 OCR 服务。需要新装时，有适配当前系统和硬件的加速后端就用它，否则使用 CPU。将依赖安装到独立环境，按 README 启动服务。若 8872 已被其他程序占用，改用空闲端口并设置客户端的 LYRIC_OCR_URL。
+3. 部署桌面端。Windows x64 优先下载并完整解压 GitHub Releases 的发布包，其他平台按 README 从源码运行。
+4. 调用 /health，再用一张含文字的测试 PNG 验证实际识别。若可使用桌面界面，启动客户端并确认能打开。保持 OCR 服务运行，报告所选路线、安装位置、服务地址、下次启动方式和实际验证结果。
+```
+
 ### 1. 环境要求
 
 - 桌面软件使用 Windows x64 发布包，解压即可运行。准备一份由 PhotoScore 正常另存的 V5 OPT，以及对应的原谱 PDF、单页图片或本机 PhotoScore 扫描缓存。
-- OCR 服务可部署在本机，也可部署在另一台机器上。Windows 部署使用 64 位 Python 3.13，可选 CPU 或 NVIDIA GPU。Docker Compose 使用 CPU。第一次启动需要联网下载模型。
+- OCR 服务可部署在本机，也可部署在另一台机器上。Windows 快速安装使用 64 位 Python 3.13，提供 CPU 和 NVIDIA CUDA 路线。其他 GPU 和加速器按对应的 PaddlePaddle 后端部署。Docker Compose 使用 CPU。第一次启动需要联网下载模型。
 - 本机服务默认使用 `http://127.0.0.1:8872`。
 
 ### 2. OCR 部署
@@ -46,6 +59,12 @@ py -3.13 -m venv .venv-ocr-gpu
 .\.venv-ocr-gpu\Scripts\python.exe -m pip install paddlepaddle-gpu==3.4.0 --index-url https://www.paddlepaddle.org.cn/packages/stable/cu130/ --extra-index-url https://pypi.org/simple
 .\.venv-ocr-gpu\Scripts\python.exe -m pip install ".[ocr]"
 ```
+
+#### 其他 GPU 与加速器
+
+OCR 服务可以使用 PaddleOCR 支持的其他硬件后端。PaddleX 为昇腾 NPU、昆仑芯 XPU、寒武纪 MLU、海光 DCU 和燧原 GCU 提供各自的安装指南。使用 AMD 或 Intel GPU 时，也要先确认当前系统和显卡型号有合适的 PaddlePaddle 后端，以及该后端能运行本项目使用的 `PP-OCRv5_mobile_det` 和 `PP-OCRv5_server_rec`。上面的 Windows CUDA 安装命令适用于 NVIDIA。 [PaddleX 多硬件指南](https://paddlepaddle.github.io/PaddleX/3.7/en/other_devices_support/multi_devices_use_guide.html) · [PaddlePaddle 自定义设备后端](https://github.com/PaddlePaddle/PaddleCustomDevice)
+
+按硬件指南在其支持的系统、Python 和驱动环境里安装 PaddlePaddle，再在本项目源码目录运行 `python -m pip install ".[ocr]"`。启动时指定该后端的设备名，例如 `photoscore-lyrics-ocr --device npu:0`，然后实际扫描一次。设备适配取决于后端和模型版本。未确认适配时可使用 CPU，或让桌面端连接另一台机器上的兼容 OCR 服务。
 
 #### Docker Compose（CPU）
 
@@ -81,6 +100,8 @@ $env:Path = ($ocrDllDirs -join ';') + ';' + $env:Path
 ```
 
 服务启动后，在客户端实际扫一条谱表验证 GPU 推理。`/health` 只检查服务是否响应。如果首次扫描时出现 `Could not locate cublasLt64_13.dll` 或 `Cannot load symbol cublasLtGetVersion`，确认完成了 GPU 安装，并在同一个 PowerShell 窗口执行上述整段命令。
+
+使用非 CUDA 后端时，参照[其他 GPU 与加速器](#其他-gpu-与加速器)启动服务。
 
 #### Docker Compose（CPU）
 
