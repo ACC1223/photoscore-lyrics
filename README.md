@@ -10,49 +10,80 @@
 
 ## 快速开始
 
-推荐 64 位 Python 3.13。先克隆仓库，再分别部署 OCR 服务和桌面客户端。默认服务地址为 `http://127.0.0.1:8872`。
+### 1. 环境要求
+
+- 桌面软件使用 Windows x64 发布包，解压即可运行。准备一份由 PhotoScore 正常另存的 V5 OPT，以及对应的原谱 PDF、单页图片或本机 PhotoScore 扫描缓存。
+- OCR 服务可部署在本机，也可部署在另一台机器上。在 Windows 部署时使用 64 位 Python 3.13。也可用 Docker Compose 部署 CPU 版服务。第一次启动需要联网下载模型。
+- 本机服务默认使用 `http://127.0.0.1:8872`。
+
+### 2. OCR 部署
+
+先获取源码，在仓库目录中操作。也可以从 GitHub 下载并解压源码 ZIP。 [项目源码](https://github.com/ACC1223/photoscore-lyrics)
 
 ```sh
 git clone https://github.com/ACC1223/photoscore-lyrics.git
 cd photoscore-lyrics
 ```
 
-### OCR 服务 · Windows
-
-在 PowerShell 中运行以下命令。OCR 服务使用独立的虚拟环境，默认使用 CPU。
+在 Windows PowerShell 中新建 OCR 虚拟环境，并安装 CPU 版 PaddlePaddle 和本项目的 OCR 服务。
 
 ```powershell
 py -3.13 -m venv .venv-ocr
 .\.venv-ocr\Scripts\python.exe -m pip install paddlepaddle==3.3.0 --index-url https://www.paddlepaddle.org.cn/packages/stable/cpu/
 .\.venv-ocr\Scripts\python.exe -m pip install ".[ocr]"
+```
+
+用 Docker Compose 部署时，在同一源码目录构建 Linux x86-64 CPU 镜像。
+
+```sh
+docker compose build
+```
+
+### 3. OCR 启动
+
+Windows 部署在仓库目录执行以下命令，保持该窗口运行。看到服务监听 8872 后，再打开客户端。
+
+```powershell
 .\.venv-ocr\Scripts\photoscore-lyrics-ocr.exe
 ```
 
-保留服务窗口。在另一个窗口检查状态，模型加载完成后会返回 `{"status":"ok","protocol":1}`。
+Docker Compose 部署执行以下命令。服务端口映射到本机回环地址，模型保存在命名卷。
+
+```sh
+docker compose up -d
+docker compose logs ocr
+```
+
+可在另一个窗口调用健康检查。模型加载完成后会返回 `{"status":"ok","protocol":1}`。
 
 ```powershell
 Invoke-RestMethod http://127.0.0.1:8872/health
 ```
 
-### OCR 服务 · Docker Compose
+### 4. 软件本体部署
 
-安装 Docker 和 Compose 后，在仓库根目录运行以下命令。镜像使用 Linux x86-64、CPU 版 PaddlePaddle。Compose 在本机回环地址上发布端口，模型保存在命名卷里。
+下载 `PhotoScore-Lyrics-v版本号-windows-x64.zip`，完整解压到一个目录。解压后，`Start-PhotoScore-Lyrics.bat` 和 `app` 文件夹应在同一层。Windows 发布包包含桌面端运行时和 PDF 渲染器。 [下载 Windows 发布包](https://github.com/ACC1223/photoscore-lyrics/releases/latest)
 
-```sh
-docker compose up --build -d
-docker compose logs ocr
-curl http://127.0.0.1:8872/health
+### 5. 启动
+
+双击 `Start-PhotoScore-Lyrics.bat`。它先对配置地址发出 OCR 健康检查，服务就绪后打开校订器。服务缺失、模型仍在加载或接口版本不匹配时，BAT 会提示并退出。
+
+如果使用了其他服务端口或远程 HTTPS 地址，可以在 PowerShell 中设置地址后启动 BAT。服务开启了令牌验证时，在启动前为客户端设置同一个 `LYRIC_OCR_TOKEN`。
+
+```powershell
+$env:LYRIC_OCR_URL = "http://127.0.0.1:8873"
+.\Start-PhotoScore-Lyrics.bat
 ```
 
-### 模型与端口
+## OCR 模型与端口
 
 - 第一次启动会从 PaddleX 的 BOS 模型源下载 `PP-OCRv5_mobile_det` 和 `PP-OCRv5_server_rec`。原生服务的默认模型缓存为 `~/.photoscore-lyrics/ocr-models`，可用 `PADDLE_PDX_CACHE_HOME` 指定位置。离线运行时，可将已解压的两个官方模型目录放在同一个父目录，并用 `photoscore-lyrics-ocr --models <父目录>` 启动。[PaddleX 模型下载表](https://paddlepaddle.github.io/PaddleX/3.7/pipeline_usage/tutorials/ocr_pipelines/OCR.html)
 - 自行配置了相容的 PaddlePaddle GPU 环境时，可传入 `--device gpu:0`。CPU 安装命令中的框架版本和官方源见 [PaddlePaddle 安装说明](https://paddlepaddle.github.io/PaddleX/3.7/installation/paddlepaddle_install.html)。
 - 可用 `--port` 更换服务端口。若服务在另一台机器上，可通过 SSH 把它的 8872 端口转发到本机，或由 HTTPS 反向代理转发。内置 `LYRIC_OCR_TOKEN` 可给识别接口加 Bearer 令牌，服务端与客户端启动时需设置相同的值。GitHub 仓库提供源代码，OCR 由部署并启动的服务接收。
 
-### 桌面客户端
+## 从源码运行桌面端
 
-客户端只需要 Tkinter、Pillow 和用于打开 PDF 的 PyMuPDF。使用与 OCR 服务分开的终端和虚拟环境。
+源码版客户端需要 Tkinter、Pillow 和用于打开 PDF 的 pypdfium2。使用与 OCR 服务分开的终端和虚拟环境。
 
 ```powershell
 py -3.13 -m venv .venv-client
@@ -63,6 +94,16 @@ py -3.13 -m venv .venv-client
 Linux 桌面版使用 `python3 -m venv .venv-client`，再通过 `.venv-client/bin/python -m pip install ".[desktop]"` 安装。若 Tkinter 缺失，请安装发行版的 Tkinter 软件包。入口为 `.venv-client/bin/photoscore-lyrics`。
 
 可用工具栏的「OCR 服务」修改本次地址，也可以启动时传入 `--ocr-url` 或设置环境变量 `LYRIC_OCR_URL`。设置了令牌时，客户端会将令牌用于其启动时指定的服务地址。
+
+## 构建 Windows 发布包
+
+用带 Tcl/Tk 的 64 位 Windows Python 运行以下命令。脚本将 ZIP 写到 `dist`，并输出 SHA-256。
+
+```powershell
+py -3.13 -m venv .venv-release
+.\.venv-release\Scripts\python.exe -m pip install "pyinstaller==6.22.3" "Pillow==13.0.0" "pypdfium2==5.15.2"
+.\packaging\windows\build.ps1
+```
 
 ## 校订与导出
 
