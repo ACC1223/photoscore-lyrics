@@ -13,7 +13,7 @@
 ### 1. 环境要求
 
 - 桌面软件使用 Windows x64 发布包，解压即可运行。准备一份由 PhotoScore 正常另存的 V5 OPT，以及对应的原谱 PDF、单页图片或本机 PhotoScore 扫描缓存。
-- OCR 服务可部署在本机，也可部署在另一台机器上。在 Windows 部署时使用 64 位 Python 3.13。也可用 Docker Compose 部署 CPU 版服务。第一次启动需要联网下载模型。
+- OCR 服务可部署在本机，也可部署在另一台机器上。Windows 部署使用 64 位 Python 3.13，可选 CPU 或 NVIDIA GPU。Docker Compose 使用 CPU。第一次启动需要联网下载模型。
 - 已有带歌词模型的 Audiveris-Bandscore OCR 服务也可直接使用。
 - 本机服务默认使用 `http://127.0.0.1:8872`。
 
@@ -26,13 +26,29 @@ git clone https://github.com/ACC1223/photoscore-lyrics.git
 cd photoscore-lyrics
 ```
 
-在 Windows PowerShell 中新建 OCR 虚拟环境，并安装 CPU 版 PaddlePaddle 和本项目的 OCR 服务。
+#### Windows CPU
+
+在 PowerShell 中新建 OCR 虚拟环境，并安装 CPU 版 PaddlePaddle 和本项目的 OCR 服务。
 
 ```powershell
 py -3.13 -m venv .venv-ocr
 .\.venv-ocr\Scripts\python.exe -m pip install paddlepaddle==3.3.0 --index-url https://www.paddlepaddle.org.cn/packages/stable/cpu/
 .\.venv-ocr\Scripts\python.exe -m pip install ".[ocr]"
 ```
+
+#### Windows NVIDIA GPU
+
+运行 `nvidia-smi`，确认能列出 NVIDIA 显卡，并且表头的 `CUDA Version` 至少为 13.0。若驱动未达到要求，更新 NVIDIA 驱动或使用 CPU 路线。以下命令使用 PaddlePaddle 3.4.0 的 CUDA 13 官方包，其 CUDA 运行库由 pip 安装。 [Windows CUDA 13 安装包](https://www.paddlepaddle.org.cn/packages/stable/cu130/paddlepaddle-gpu/) · [NVIDIA 驱动兼容说明](https://docs.nvidia.com/deploy/cuda-compatibility/minor-version-compatibility.html)
+
+在仓库目录的 PowerShell 中执行以下命令。CPU 和 GPU 的 PaddlePaddle 包各用一个虚拟环境。
+
+```powershell
+py -3.13 -m venv .venv-ocr-gpu
+.\.venv-ocr-gpu\Scripts\python.exe -m pip install paddlepaddle-gpu==3.4.0 --index-url https://www.paddlepaddle.org.cn/packages/stable/cu130/ --extra-index-url https://pypi.org/simple
+.\.venv-ocr-gpu\Scripts\python.exe -m pip install ".[ocr]"
+```
+
+#### Docker Compose（CPU）
 
 用 Docker Compose 部署时，在同一源码目录构建 Linux x86-64 CPU 镜像。
 
@@ -44,13 +60,33 @@ docker compose build
 
 ### 3. OCR 启动
 
-Windows 部署在仓库目录执行以下命令，保持该窗口运行。看到服务监听 8872 后，再打开客户端。
+在仓库目录执行所选环境的启动命令，保持该窗口运行。看到服务监听 8872 后，再打开客户端。
+
+#### Windows CPU
 
 ```powershell
 .\.venv-ocr\Scripts\photoscore-lyrics-ocr.exe
 ```
 
-Docker Compose 部署执行以下命令。服务端口映射到本机回环地址，模型保存在命名卷。
+#### Windows NVIDIA GPU
+
+每次打开新的 PowerShell 窗口启动时，先从该虚拟环境找出 CUDA 和 cuDNN 的 DLL 目录，并加入本窗口的 `PATH`。OCR 服务会继承这些路径。
+
+```powershell
+$ocrPython = '.\.venv-ocr-gpu\Scripts\python.exe'
+$ocrSitePackages = & $ocrPython -c "import sysconfig; print(sysconfig.get_path('purelib'))"
+$ocrDllDirs = Get-ChildItem -LiteralPath (Join-Path $ocrSitePackages 'nvidia') -Recurse -File -Filter '*.dll' -ErrorAction Stop |
+    Select-Object -ExpandProperty DirectoryName | Sort-Object -Unique
+if (-not $ocrDllDirs) { throw 'CUDA DLLs were not found in the OCR environment.' }
+$env:Path = ($ocrDllDirs -join ';') + ';' + $env:Path
+.\.venv-ocr-gpu\Scripts\photoscore-lyrics-ocr.exe --device gpu:0
+```
+
+服务启动后，在客户端实际扫一条谱表验证 GPU 推理。`/health` 只检查服务是否响应。如果首次扫描时出现 `Could not locate cublasLt64_13.dll` 或 `Cannot load symbol cublasLtGetVersion`，确认完成了 GPU 安装，并在同一个 PowerShell 窗口执行上述整段命令。
+
+#### Docker Compose（CPU）
+
+服务端口映射到本机回环地址，模型保存在命名卷。
 
 ```sh
 docker compose up -d
@@ -63,7 +99,9 @@ docker compose logs ocr
 Invoke-RestMethod http://127.0.0.1:8872/health
 ```
 
-使用 Audiveris-Bandscore 时，把它的 OCR 服务监听端口设为 `8872`。例如在脚本所在目录、已激活的 PaddleOCR 环境中运行 `python .\paddle_ocr_server.py --port 8872 --device gpu:0`。其健康检查会返回包含 `lyrics=` 的纯文本。一个端口由一种服务监听。
+#### 已有 Audiveris-Bandscore OCR 服务
+
+激活已有的 PaddleOCR 环境，在 `paddle_ocr_server.py` 所在目录运行 `python .\paddle_ocr_server.py --port 8872 --device cpu`。若该环境使用 Windows CUDA 13 GPU 包，将上面 GPU 小节中的 `$ocrPython` 设为 `python`，执行到设置 `$env:Path` 为止，再运行 `python .\paddle_ocr_server.py --port 8872 --device gpu:0`。健康检查会返回包含 `lyrics=` 的纯文本。一个端口由一种服务监听。
 
 ### 4. 软件本体部署
 
@@ -83,7 +121,7 @@ $env:LYRIC_OCR_URL = "http://127.0.0.1:8873"
 ## OCR 模型与端口
 
 - 第一次启动会从 PaddleX 的 BOS 模型源下载 `PP-OCRv5_mobile_det` 和 `PP-OCRv5_server_rec`。原生服务的默认模型缓存为 `~/.photoscore-lyrics/ocr-models`，可用 `PADDLE_PDX_CACHE_HOME` 指定位置。离线运行时，可将已解压的两个官方模型目录放在同一个父目录，并用 `photoscore-lyrics-ocr --models <父目录>` 启动。[PaddleX 模型下载表](https://paddlepaddle.github.io/PaddleX/3.7/pipeline_usage/tutorials/ocr_pipelines/OCR.html)
-- 自行配置了相容的 PaddlePaddle GPU 环境时，可传入 `--device gpu:0`。CPU 安装命令中的框架版本和官方源见 [PaddlePaddle 安装说明](https://paddlepaddle.github.io/PaddleX/3.7/installation/paddlepaddle_install.html)。
+- 其他 PaddlePaddle 构建及其硬件要求见 [PaddlePaddle 安装说明](https://paddlepaddle.github.io/PaddleX/3.7/installation/paddlepaddle_install.html)。
 - 可用 `--port` 更换服务端口。若服务在另一台机器上，可通过 SSH 把它的 8872 端口转发到本机，或由 HTTPS 反向代理转发。内置 `LYRIC_OCR_TOKEN` 可给识别接口加 Bearer 令牌，服务端与客户端启动时需设置相同的值。GitHub 仓库提供源代码，OCR 由部署并启动的服务接收。
 
 ## 从源码运行桌面端
