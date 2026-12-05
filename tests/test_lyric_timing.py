@@ -1,3 +1,4 @@
+from dataclasses import replace
 from fractions import Fraction as Q
 from types import SimpleNamespace
 from unittest import TestCase
@@ -23,6 +24,14 @@ class LyricTimingTests(TestCase):
         self.assertEqual(result.conflicts, ())
         self.assertEqual([(entry.text, entry.note_offset, entry.through_offset) for entry in result.entries],
                          [("春", 30, 40), ("风", 50, None)])
+
+    def test_current_page_includes_every_source_row_and_excludes_other_pages(self):
+        self.project.entries[1] = replace(self.project.entries[1], row=3)
+        result = copy_across_voices(self.project, self.timing, (1, 1), (2, 1), 2, page=1)
+        self.assertEqual([entry.text for entry in result.entries], ["春", "风"])
+        self.project.entries[1] = replace(self.project.entries[1], page=2)
+        result = copy_across_voices(self.project, self.timing, (1, 1), (2, 1), 2, page=1)
+        self.assertEqual([entry.text for entry in result.entries], ["春"])
 
     def test_conflict_does_not_shift_other_lyrics(self):
         self.project.entries.append(LyricEntry(1, 2, 2, "旧", 40))

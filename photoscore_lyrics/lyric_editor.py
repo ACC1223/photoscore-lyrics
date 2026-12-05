@@ -74,10 +74,9 @@ class ScanLyricsDialog(simpledialog.Dialog):
 
 
 class VoiceCopyDialog(simpledialog.Dialog):
-    def __init__(self, parent, voices, selected, current_row):
+    def __init__(self, parent, voices, current_page):
         self.voices = voices
-        self.selected = selected
-        self.current_row = current_row
+        self.current_page = current_page
         super().__init__(parent, "按节奏复制歌词")
 
     def body(self, master):
@@ -87,44 +86,27 @@ class VoiceCopyDialog(simpledialog.Dialog):
             ttk.Label(master, text=label).grid(row=index, column=0, sticky="w", padx=8, pady=6)
             control.grid(row=index, column=1, padx=8, pady=6)
         labels = list(self.voices)
-        start = next((label for label in labels if self.voices[label] == self.selected), None)
-        if start is None:
-            start = next((label for label in labels
-                          if self.selected is not None and self.voices[label][0] == self.selected[0]), labels[0])
-        self.source.set(start)
-        self.target.set(next(label for label in labels if label != start))
-        self.whole = tk.BooleanVar(master, value=self.current_row is None)
+        self.source.set(labels[0])
+        self.target.set(labels[1])
+        self.whole = tk.BooleanVar(master, value=False)
         ttk.Checkbutton(master, text="复制所有页面源声部的全部歌词", variable=self.whole,
                         command=self._show_scope).grid(
             row=2, column=0, columnspan=2, sticky="w", padx=8, pady=5)
         self.scope_text = tk.StringVar(master)
         ttk.Label(master, textvariable=self.scope_text, wraplength=340, justify="left").grid(
             row=3, column=0, columnspan=2, sticky="w", padx=8, pady=(0, 6))
-        self.source.bind("<<ComboboxSelected>>", self._show_scope)
         self._show_scope()
         return self.target
 
-    def _scope(self):
-        if self.whole.get():
-            return "范围为所有页面，复制当前段落。", True
-        if self.current_row is None:
-            return "只复制一条谱行时，请先关闭此窗口，在谱面点选源谱表上的音符。", False
-        page, row, staff = self.current_row
-        if self.voices[self.source.get()][0] != staff:
-            return "所选源谱表与当前谱行不同。可切回当前谱表或勾选复制所有页面。", False
-        return f"范围为第 {page} 页第 {row} 条谱表，复制当前段落。", True
-
-    def _show_scope(self, _event=None):
-        self.scope_text.set(self._scope()[0])
+    def _show_scope(self):
+        scope = "所有页面" if self.whole.get() else f"第 {self.current_page} 页"
+        self.scope_text.set(f"范围为{scope}，复制所选源声部的当前段落。")
 
     def validate(self):
         if self.source.get() == self.target.get():
             messagebox.showerror("请选择不同的目标声部", "源声部和目标声部相同。", parent=self)
             return False
-        guidance, valid = self._scope()
-        if not valid:
-            messagebox.showinfo("请选择复制范围", guidance, parent=self)
-        return valid
+        return True
 
     def apply(self):
         self.result = self.voices[self.source.get()], self.voices[self.target.get()], self.whole.get()
@@ -848,17 +830,13 @@ class LyricEditor:
         if len(labels) < 2:
             self.status.set("已核对时序的声部至少需要两个")
             return
-        row = self.project.pages[self.page - 1].rows[self.row - 1] if self.row is not None else None
-        note = self.project.notes[self.note][2] if self.note is not None else None
-        current_row = (self.page, row.index, row.track_index) if row and row.track_index is not None else None
-        selected = (row.track_index, note.voice if note else 1) if current_row else None
-        dialog = VoiceCopyDialog(self.root, labels, selected, current_row)
+        dialog = VoiceCopyDialog(self.root, labels, self.page)
         if dialog.result is None:
             return
         source, target, whole = dialog.result
         try:
             result = copy_across_voices(self.project, timeline, source, target, int(self.verse.get()),
-                                        page_row=None if whole else current_row[:2])
+                                        page=None if whole else self.page)
         except ValueError as error:
             messagebox.showerror("跨声部复制", str(error), parent=self.root)
             return

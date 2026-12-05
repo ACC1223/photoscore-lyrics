@@ -212,3 +212,20 @@ class NativeLyricPatchTests(TestCase):
             reloaded = LyricProject.open(location)
             self.assertEqual(reloaded.scan_languages, ("zh", "en"))
             self.assertEqual(reloaded.entries, [*original_entries, new])
+
+
+    def test_rescan_keep_reassesses_only_the_same_text_and_anchor(self):
+        with TemporaryDirectory() as directory:
+            path = Path(directory) / "source.opt"
+            path.write_bytes(saved_score())
+            project = LyricProject(path, None)
+            first, second = project.pages[0].rows[0].notes
+            old = LyricEntry(1, 1, 1, "きょ", first.offset, confidence=.75, status="review")
+            manual = LyricEntry(1, 1, 1, "う", second.offset, status="manual")
+            project.entries = [old, manual]
+            different = LyricEntry(1, 1, 1, "き", first.offset, confidence=.98, status="draft")
+            same = LyricEntry(1, 1, 1, "きょ", first.offset, confidence=.98, status="draft")
+            project.replace_page_scan(1, [different], keep_existing=True)
+            self.assertEqual(project.entries, [old, manual])
+            project.replace_page_scan(1, [same], keep_existing=True)
+            self.assertEqual(project.entries, [same, manual])

@@ -193,7 +193,7 @@ def _cover(timing, notes, start, end):
 
 
 def copy_across_voices(project: LyricProject, timing: Timeline, source, target, verse: int, *,
-                       page_row=None) -> CopyResult:
+                       page=None) -> CopyResult:
     if source == target:
         raise ValueError("请选择不同的目标声部")
     for voice in (source, target):
@@ -208,14 +208,14 @@ def copy_across_voices(project: LyricProject, timing: Timeline, source, target, 
     conflicts = []
     for entry in project.entries:
         if (entry.verse != verse or entry.needs_attention or entry.status == "deleted"
-                or (page_row is not None and (entry.page, entry.row) != page_row)):
+                or (page is not None and entry.page != page)):
             continue
         raw = source_offsets.get(entry.note_offset)
         if raw is None:
             anchor = project.notes.get(entry.note_offset)
             if anchor and anchor[2] is not None:
-                page, row, note = anchor
-                staff = project.pages[page - 1].rows[row - 1].track_index
+                source_page, source_row, note = anchor
+                staff = project.pages[source_page - 1].rows[source_row - 1].track_index
                 if (staff, note.voice) == source:
                     conflicts.append(f"第 {entry.page} 页 ·「{entry.text}」缺少可验证的源拍位")
             continue
@@ -228,7 +228,7 @@ def copy_across_voices(project: LyricProject, timing: Timeline, source, target, 
             continue
         anchor = covered[0].offset
         end_anchor = covered[-1].offset
-        page, row, _ = project.notes[anchor]
-        proposals.append(LyricEntry(page, row, verse, entry.text, anchor, end_anchor if end_anchor != anchor else None))
+        target_page, target_row, _ = project.notes[anchor]
+        proposals.append(LyricEntry(target_page, target_row, verse, entry.text, anchor, end_anchor if end_anchor != anchor else None))
         occupied.update(note.offset for note in covered)
     return CopyResult(tuple(proposals), tuple(conflicts))

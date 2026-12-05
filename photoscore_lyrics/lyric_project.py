@@ -151,6 +151,8 @@ class LyricProject:
         if keep_existing:
             protected = [entry for entry in entries if in_scope(entry)]
             result = list(entries)
+            reviews = {(entry.note_offset, entry.verse, entry.text): index
+                       for index, entry in enumerate(entries) if in_scope(entry) and entry.needs_review}
             occupied = {(entry.note_offset, entry.verse) for entry in protected if entry.note_offset is not None}
             boxes = {}
             for entry in protected:
@@ -158,6 +160,9 @@ class LyricProject:
                     boxes.setdefault((entry.row, entry.verse), []).append(entry.bounds)
             for proposal in proposals:
                 if (proposal.note_offset, proposal.verse) in occupied:
+                    index = reviews.get((proposal.note_offset, proposal.verse, proposal.text))
+                    if index is not None and proposal.status == "draft":
+                        result[index] = replace(result[index], status="draft", confidence=proposal.confidence)
                     continue
                 if proposal.bounds and any(_overlapping_words(proposal.bounds, box)
                                            for box in boxes.get((proposal.row, proposal.verse), ())):
