@@ -30,6 +30,3 @@ Repository = "https://github.com/ACC1223/photoscore-lyrics"
 
 [tool.setuptools]
 packages = ["photoscore_lyrics"]
-
-[tool.setuptools.package-data]
-photoscore_lyrics = ["ImportPhotoScoreLyrics.plg"]

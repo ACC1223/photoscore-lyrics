@@ -35,20 +35,7 @@ def main(argv=None):
     parser.add_argument("--cache", type=Path, help="PhotoScore MusicPages_v5 directory")
     parser.add_argument("--ocr-url", default=os.environ.get("LYRIC_OCR_URL", DEFAULT_OCR_URL),
                         help="Base address of the OCR service")
-    parser.add_argument("--write-sibelius-plugin", type=Path, metavar="FILE",
-                        help="Write the companion ManuScript plugin to a new .plg file and exit")
     options = parser.parse_args(argv)
-    if options.write_sibelius_plugin:
-        from .sibelius_lyrics import plugin_data
-
-        if options.write_sibelius_plugin.suffix.lower() != ".plg":
-            parser.error("the plugin path must end in .plg")
-        try:
-            with options.write_sibelius_plugin.open("xb") as stream:
-                stream.write(plugin_data())
-        except OSError as error:
-            parser.exit(1, f"Could not write the Sibelius plugin: {error}\n")
-        return 0
     try:
         address = service_url(options.ocr_url)
     except ValueError as error:

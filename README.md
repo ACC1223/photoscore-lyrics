@@ -2,9 +2,11 @@
 
 从原谱图识别歌词，挂到 PhotoScore `.opt` 里已有的音符上。桌面校订器和 PaddleOCR 服务分别安装，使用 HTTP 连接。支持简体中文、繁体中文、英文和日文，可以在同一行混排扫描。
 
+见 [工作原理](ARCHITECTURE.md)，了解服务如何识别裁图、歌词如何挂到音符以及 OPT 如何写回。
+
 - 桌面校订器支持整谱、单页和单条谱表扫描，可核对、补录、换挂、批量应用或删除歌词。
 - 重扫时可保留旧结果并补空缺，也可用新结果替换所选范围。
-- 工程保存各段歌词和延伸范围。可按节奏跨声部复制，将第一段写入 OPT 副本，并为 MusicXML 的每个和弦音补齐歌词。
+- 工程保存各段歌词和延伸范围。可按节奏跨声部复制，并将第一段写入 OPT 副本。
 
 ## 快速开始
 
@@ -68,9 +70,9 @@ Linux 桌面版使用 `python3 -m venv .venv-client`，再通过 `.venv-client/b
 2. Windows 上会尝试读取当前用户的 PhotoScore 扫描缓存。也可点「选择原谱」提供同页序的 PDF，单页谱可以提供图片。扫描时只把谱表下方的裁图发给配置的 OCR 服务，页面匹配、校订工程和 OPT 读写都在客户端完成。
 3. 选择扫描范围和语言。中文歌里有 `La`、`oh` 时同时勾选中文和英文。重扫可选「保留并补充」或「用新扫描结果替换」。
 4. 「待核对」表示已经挂到音符，文字的识别置信度偏低。「待挂接」表示需要确认目标音符。点任一和弦符头可给整组和弦挂字。按住 Shift 可连选歌词，批量应用或删除。
-5. 「保存工程」保存为 `.lyrics.json`。工程引用原 OPT，移动工程时请一并保留原 OPT。点「另存 OPT」把第一段已确认的歌词写入新文件，再回 PhotoScore 打开副本。
+5. 「保存工程」保存为 `.lyrics.json`。工程引用原 OPT，移动工程时请一并保留原 OPT。点「另存 OPT」把第一段已挂接且无需核对的歌词写入新文件，再回 PhotoScore 打开副本。
 
-跨声部复制需要同一首谱由 PhotoScore 导出的 MusicXML，用于确认拍位和时值。「导出歌词」可以把第一段和弦歌词补齐到 MusicXML 各音，也可以输出 Sibelius 定时歌词。随附的 Sibelius 插件仍需根据所用版本验收，文件可用 `photoscore-lyrics --write-sibelius-plugin ImportPhotoScoreLyrics.plg` 生成。
+跨声部复制和另存 OPT 的逐步操作见 [复制与导出歌词](USAGE.md)。
 
 ## HTTP 接口
 
@@ -87,4 +89,4 @@ curl --fail-with-body -H 'Content-Type: image/png' \
 
 在安装项目依赖的环境中运行 `python -m unittest discover -s tests -t .`。OCR 服务的 HTTP 测试还需要 FastAPI 和 Uvicorn，可以单独安装这两个依赖。
 
-项目源码采用 [MIT 许可证](LICENSE)。PhotoScore 和 Sibelius 需分别从各自发行方获得。OCR 服务借鉴了 [Audiveris-Bandscore](https://github.com/hibikiwtnb/audiveris-bandscore#3-建置與使用) 的端口部署方式，使用独立的接口协议。
+项目源码采用 [MIT 许可证](LICENSE)。PhotoScore 需从其发行方获得。OCR 服务借鉴了 [Audiveris-Bandscore](https://github.com/hibikiwtnb/audiveris-bandscore#3-建置與使用) 的端口部署方式，使用独立的接口协议。

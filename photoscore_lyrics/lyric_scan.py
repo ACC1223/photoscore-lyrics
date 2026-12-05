@@ -18,7 +18,10 @@ SYLLABLE = re.compile(
 )
 LATIN_START = re.compile(rf"^[{LATIN}]")
 LATIN_END = re.compile(rf"[{LATIN}]$")
+KANA_GLYPH = re.compile(rf"[{KANA}]")
 LANGUAGE_GROUPS = {"zh": {"han"}, "en": {"latin"}, "ja": {"han", "kana"}}
+DEFAULT_REVIEW_THRESHOLD = .83
+JAPANESE_REVIEW_THRESHOLD = .75
 
 
 @dataclass(frozen=True)
@@ -26,6 +29,7 @@ class Word:
     text: str
     bounds: Bounds
     confidence: float
+    japanese: bool = False
 
     @property
     def x(self):
@@ -58,29 +62,40 @@ def _words(tokens, left, top, scale, languages=DEFAULT_LANGUAGES):
     groups = set().union(*(LANGUAGE_GROUPS[language] for language in languages))
     if "latin" in groups:
         tokens = _join_apostrophes(tokens)
-    for token in tokens:
-        text = normalize("NFKC", token["text"].strip())
+    normalized = [(token, normalize("NFKC", token["text"].strip())) for token in tokens]
+    kana_lines = set()
+    if "ja" in languages and "zh" in languages:
+        kana_lines = {token["line"] for token, text in normalized
+                      if token.get("line") is not None and KANA_GLYPH.search(text)}
+    for token, text in normalized:
         syllables = list(SYLLABLE.finditer(text))
         x0, y0, x1, y1 = token["bounds"]
         if not syllables or x0 >= x1 or y0 >= y1:
             continue
         confidence = token["confidence"]
-        if len(syllables) == 1:
-            syllable = syllables[0]
-            if syllable.lastgroup in groups:
-                box = (left + x0, top + y0, left + x1, top + y1)
-                yield Word(syllable.group(), tuple(round(value * scale) for value in box), confidence)
-            continue
-        # A shared OCR box only provides estimated positions for its individual syllables.
-        positions = [0]
-        for character in text:
-            positions.append(positions[-1] + (2 if east_asian_width(character) in "FW" else 1))
-        width = (x1 - x0) / positions[-1]
+        japanese_context = "ja" in languages and (
+            "zh" not in languages or token.get("line") in kana_lines or KANA_GLYPH.search(text) is not None
+        )
+        shared_box = len(syllables) > 1
+        if shared_box:
+            # A shared OCR box only provides estimated positions for its individual syllables.
+            positions = [0]
+            for character in text:
+                positions.append(positions[-1] + (2 if east_asian_width(character) in "FW" else 1))
+            width = (x1 - x0) / positions[-1]
         for syllable in syllables:
-            if syllable.lastgroup in groups:
-                box = (left + x0 + positions[syllable.start()] * width, top + y0,
-                       left + x0 + positions[syllable.end()] * width, top + y1)
-                yield Word(syllable.group(), tuple(round(value * scale) for value in box), min(confidence, .75))
+            if syllable.lastgroup not in groups:
+                continue
+            a, b = x0, x1
+            if shared_box:
+                a += positions[syllable.start()] * width
+                b = x0 + positions[syllable.end()] * width
+            box = (left + a, top + y0, left + b, top + y1)
+            japanese = syllable.lastgroup == "kana" or (syllable.lastgroup == "han" and japanese_context)
+            # A kana run often has one OCR box. Keep its score and let alignment
+            # decide whether the estimated syllable positions have unique anchors.
+            score = min(confidence, .75) if shared_box and not japanese else confidence
+            yield Word(syllable.group(), tuple(round(value * scale) for value in box), score, japanese)
 
 
 def _read_staff(engine, raster, scale, page: LyricPage, row: StaffRow, stop, languages):
@@ -114,7 +129,8 @@ def _align(page, row, verse, words):
     last_offset = -1
     for word, offset in zip(words, selected, strict=True):
         if offset is not None and offset > last_offset and counts[offset] == 1:
-            status = "draft" if word.confidence >= .83 else "review"
+            threshold = JAPANESE_REVIEW_THRESHOLD if word.japanese else DEFAULT_REVIEW_THRESHOLD
+            status = "draft" if word.confidence >= threshold else "review"
             last_offset = offset
         else:
             status = "unassigned"

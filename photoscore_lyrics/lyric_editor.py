@@ -6,20 +6,16 @@ from queue import Empty, Queue
 from threading import Event, Thread
 import tkinter as tk
 from tkinter import filedialog, messagebox, simpledialog, ttk
-from xml.dom import DOMException
 from xml.etree.ElementTree import ParseError
-from xml.parsers.expat import ExpatError
 
 from PIL import Image, ImageTk
 
-from .chord_lyrics import fill_chord_lyrics
 from .lyric_project import LYRIC_LANGUAGES, LyricEntry, LyricProject
 from .lyric_scan import scan_page
 from .lyric_timing import copy_across_voices, load_timeline
 from .native_opt import NativeLyric, encode_opt_lyric
 from .ocr_client import OcrClient, service_url
 from .ocr_protocol import DEFAULT_OCR_URL
-from .sibelius_lyrics import make_transfer
 
 
 PAPER = "#faf9f6"
@@ -78,10 +74,10 @@ class ScanLyricsDialog(simpledialog.Dialog):
 
 
 class VoiceCopyDialog(simpledialog.Dialog):
-    def __init__(self, parent, voices, selected, whole_default=False):
+    def __init__(self, parent, voices, selected, current_row):
         self.voices = voices
         self.selected = selected
-        self.whole_default = whole_default
+        self.current_row = current_row
         super().__init__(parent, "按节奏复制歌词")
 
     def body(self, master):
@@ -91,19 +87,44 @@ class VoiceCopyDialog(simpledialog.Dialog):
             ttk.Label(master, text=label).grid(row=index, column=0, sticky="w", padx=8, pady=6)
             control.grid(row=index, column=1, padx=8, pady=6)
         labels = list(self.voices)
-        start = next((label for label in labels if self.voices[label] == self.selected), labels[0])
+        start = next((label for label in labels if self.voices[label] == self.selected), None)
+        if start is None:
+            start = next((label for label in labels
+                          if self.selected is not None and self.voices[label][0] == self.selected[0]), labels[0])
         self.source.set(start)
         self.target.set(next(label for label in labels if label != start))
-        self.whole = tk.BooleanVar(value=self.whole_default)
-        ttk.Checkbutton(master, text="复制源声部全部歌词", variable=self.whole).grid(
+        self.whole = tk.BooleanVar(master, value=self.current_row is None)
+        ttk.Checkbutton(master, text="复制所有页面源声部的全部歌词", variable=self.whole,
+                        command=self._show_scope).grid(
             row=2, column=0, columnspan=2, sticky="w", padx=8, pady=5)
+        self.scope_text = tk.StringVar(master)
+        ttk.Label(master, textvariable=self.scope_text, wraplength=340, justify="left").grid(
+            row=3, column=0, columnspan=2, sticky="w", padx=8, pady=(0, 6))
+        self.source.bind("<<ComboboxSelected>>", self._show_scope)
+        self._show_scope()
         return self.target
+
+    def _scope(self):
+        if self.whole.get():
+            return "范围为所有页面，复制当前段落。", True
+        if self.current_row is None:
+            return "只复制一条谱行时，请先关闭此窗口，在谱面点选源谱表上的音符。", False
+        page, row, staff = self.current_row
+        if self.voices[self.source.get()][0] != staff:
+            return "所选源谱表与当前谱行不同。可切回当前谱表或勾选复制所有页面。", False
+        return f"范围为第 {page} 页第 {row} 条谱表，复制当前段落。", True
+
+    def _show_scope(self, _event=None):
+        self.scope_text.set(self._scope()[0])
 
     def validate(self):
         if self.source.get() == self.target.get():
             messagebox.showerror("请选择不同的目标声部", "源声部和目标声部相同。", parent=self)
             return False
-        return True
+        guidance, valid = self._scope()
+        if not valid:
+            messagebox.showinfo("请选择复制范围", guidance, parent=self)
+        return valid
 
     def apply(self):
         self.result = self.voices[self.source.get()], self.voices[self.target.get()], self.whole.get()
@@ -193,13 +214,7 @@ class LyricEditor:
                         self.undo_button, self.redo_button, self.copy_button):
             control.pack(side="left", padx=(0, 6))
         self.export_button = ttk.Button(toolbar, text="另存 OPT…", command=self.export_opt)
-        other_exports = ttk.Menubutton(toolbar, text="导出歌词")
-        self.export_menu = tk.Menu(other_exports, tearoff=False)
-        self.export_menu.add_command(label="导出 Sibelius 歌词…", command=self.export_sibelius)
-        self.export_menu.add_command(label="补齐 MusicXML 和弦歌词…", command=self.export_chord_lyrics)
-        other_exports.configure(menu=self.export_menu)
         self.export_button.pack(side="right")
-        other_exports.pack(side="right", padx=6)
         self.save_button.pack(side="right", padx=6)
 
         panel = ttk.Panedwindow(root, orient=tk.HORIZONTAL)
@@ -309,7 +324,6 @@ class LyricEditor:
             button.configure(state=tk.NORMAL if opened and not busy else tk.DISABLED)
         for button in (self.save_button, self.export_button, self.copy_button):
             button.configure(state=tk.NORMAL if opened else tk.DISABLED)
-        self.export_menu.entryconfigure(0, state=tk.NORMAL if opened else tk.DISABLED)
         self.stop_button.configure(state=tk.NORMAL if busy else tk.DISABLED)
         self.undo_button.configure(state=tk.NORMAL if self.undo_stack else tk.DISABLED)
         self.redo_button.configure(state=tk.NORMAL if self.redo_stack else tk.DISABLED)
@@ -836,17 +850,15 @@ class LyricEditor:
             return
         row = self.project.pages[self.page - 1].rows[self.row - 1] if self.row is not None else None
         note = self.project.notes[self.note][2] if self.note is not None else None
-        selected = (row.track_index, note.voice if note else 1) if row else None
-        dialog = VoiceCopyDialog(self.root, labels, selected, whole_default=row is None)
+        current_row = (self.page, row.index, row.track_index) if row and row.track_index is not None else None
+        selected = (row.track_index, note.voice if note else 1) if current_row else None
+        dialog = VoiceCopyDialog(self.root, labels, selected, current_row)
         if dialog.result is None:
             return
         source, target, whole = dialog.result
-        if not whole and (row is None or source[0] != row.track_index):
-            self.status.set("请点选源谱表上的音符，或选择复制整个源声部")
-            return
         try:
             result = copy_across_voices(self.project, timeline, source, target, int(self.verse.get()),
-                                        page_row=None if whole else (self.page, row.index))
+                                        page_row=None if whole else current_row[:2])
         except ValueError as error:
             messagebox.showerror("跨声部复制", str(error), parent=self.root)
             return
@@ -1053,74 +1065,6 @@ class LyricEditor:
             return
         extras = sum(entry.verse > 1 and entry.status != "deleted" for entry in self.project.entries)
         self.status.set(f"已另存 {path.name} · 其他段落 {extras} 条 · 待核对 {review} 字 · 待挂接 {unassigned} 字")
-
-    def export_chord_lyrics(self):
-        title = "补齐 MusicXML 和弦歌词"
-        filename = filedialog.askopenfilename(parent=self.root, title="选择含歌词的 PhotoScore MusicXML",
-                                              filetypes=XML_TYPES)
-        if not filename:
-            return
-        source = Path(filename)
-        try:
-            result = fill_chord_lyrics(source.read_bytes())
-        except (OSError, ValueError, DOMException, ExpatError) as error:
-            messagebox.showerror(title, str(error), parent=self.root)
-            return
-        conflicts = f"另有 {result.conflicts} 处同段歌词冲突，需手动核对。" if result.conflicts else ""
-        if not result.added:
-            messagebox.showinfo(title, conflicts or "没有缺歌词的和弦音。", parent=self.root)
-            return
-        filename = filedialog.asksaveasfilename(parent=self.root, title="另存含完整和弦歌词的 MusicXML",
-                                               initialdir=source.parent,
-                                               initialfile=source.stem + "-和弦歌词" + source.suffix,
-                                               defaultextension=".musicxml", filetypes=XML_TYPES,
-                                               confirmoverwrite=False)
-        if not filename:
-            return
-        path = Path(filename)
-        try:
-            if path.suffix.lower() not in {".xml", ".musicxml"}:
-                raise ValueError("另存文件需要使用 .xml 或 .musicxml 扩展名")
-            with path.open("xb") as output:
-                output.write(result.data)
-        except (OSError, ValueError) as error:
-            messagebox.showerror(title, str(error), parent=self.root)
-            return
-        self.status.set(f"已另存 {path.name} · 补齐 {result.added} 条和弦音歌词")
-        if conflicts:
-            messagebox.showinfo(title, conflicts, parent=self.root)
-
-    def export_sibelius(self):
-        if self.project is None:
-            return
-        timing = self._get_timeline()
-        if timing is None:
-            return
-        transfer = make_transfer(self.project, timing)
-        if not transfer.written:
-            details = "\n".join(transfer.conflicts[:7])
-            messagebox.showinfo("导出 Sibelius 歌词", details or "没有已挂接的后续段落或延伸歌词", parent=self.root)
-            return
-        filename = filedialog.asksaveasfilename(parent=self.root, title="保存 Sibelius 定时歌词",
-                                               initialfile=self.project.score.stem + "-歌词.txt",
-                                               defaultextension=".txt", filetypes=[("定时歌词", "*.txt")],
-                                               confirmoverwrite=False)
-        if not filename:
-            return
-        path = Path(filename)
-        try:
-            if path.suffix.lower() != ".txt":
-                raise ValueError("定时歌词文件需要使用 .txt 扩展名")
-            with path.open("xb") as output:
-                output.write(transfer.data)
-        except (OSError, ValueError) as error:
-            messagebox.showerror("导出 Sibelius 歌词失败", str(error), parent=self.root)
-            return
-        self.status.set(f"已导出 {transfer.written} 条定时歌词 · 待核对 {len(transfer.conflicts)} 条")
-        if transfer.conflicts:
-            details = "\n".join(transfer.conflicts[:10])
-            messagebox.showinfo("定时歌词已保存", f"另有 {len(transfer.conflicts)} 条待核对\n\n{details}",
-                                parent=self.root)
 
     def close(self):
         if self._can_switch():
