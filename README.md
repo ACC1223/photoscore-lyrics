@@ -174,4 +174,4 @@ curl --fail-with-body -H 'Content-Type: image/png' \
 
 在安装项目依赖的环境中运行 `python -m unittest discover -s tests -t .`。OCR 服务的 HTTP 测试还需要 FastAPI 和 Uvicorn，可以单独安装这两个依赖。
 
-项目源码采用 [MIT 许可证](LICENSE)。PhotoScore 需从其发行方获得。OCR 服务借鉴了 [Audiveris-Bandscore](https://github.com/hibikiwtnb/audiveris-bandscore#3-建置與使用) 的端口部署方式，使用独立的接口协议。
+项目源码采用 [MIT 许可证](LICENSE)。PhotoScore 需从其发行方获得。OCR 服务借鉴了 [Audiveris-Bandscore](https://github.com/hibikiwtnb/audiveris-bandscore#3-建置與使用) 的端口部署方式，使用独立的接口协议，该项目引入外部OCR服务的架构给了我很大的灵感，在此致以真诚的感谢。
