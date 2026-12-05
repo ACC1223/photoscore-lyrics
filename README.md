@@ -14,7 +14,6 @@
 
 - 桌面软件使用 Windows x64 发布包，解压即可运行。准备一份由 PhotoScore 正常另存的 V5 OPT，以及对应的原谱 PDF、单页图片或本机 PhotoScore 扫描缓存。
 - OCR 服务可部署在本机，也可部署在另一台机器上。Windows 部署使用 64 位 Python 3.13，可选 CPU 或 NVIDIA GPU。Docker Compose 使用 CPU。第一次启动需要联网下载模型。
-- 已有带歌词模型的 Audiveris-Bandscore OCR 服务也可直接使用。
 - 本机服务默认使用 `http://127.0.0.1:8872`。
 
 ### 2. OCR 部署
@@ -56,7 +55,6 @@ py -3.13 -m venv .venv-ocr-gpu
 docker compose build
 ```
 
-已安装 Audiveris-Bandscore 的 PaddleOCR 服务时，可直接使用现有部署。 [Audiveris-Bandscore](https://github.com/hibikiwtnb/audiveris-bandscore)
 
 ### 3. OCR 启动
 
@@ -99,7 +97,7 @@ docker compose logs ocr
 Invoke-RestMethod http://127.0.0.1:8872/health
 ```
 
-#### 已有 Audiveris-Bandscore OCR 服务
+#### 已有OCR服务
 
 激活已有的 PaddleOCR 环境，在 `paddle_ocr_server.py` 所在目录运行 `python .\paddle_ocr_server.py --port 8872 --device cpu`。若该环境使用 Windows CUDA 13 GPU 包，将上面 GPU 小节中的 `$ocrPython` 设为 `python`，执行到设置 `$env:Path` 为止，再运行 `python .\paddle_ocr_server.py --port 8872 --device gpu:0`。健康检查会返回包含 `lyrics=` 的纯文本。一个端口由一种服务监听。
 
@@ -109,7 +107,7 @@ Invoke-RestMethod http://127.0.0.1:8872/health
 
 ### 5. 启动
 
-双击 `Start-PhotoScore-Lyrics.bat`。它先对配置地址发出 OCR 健康检查，识别本项目的 JSON 接口或 Audiveris-Bandscore 的歌词接口。服务就绪后打开校订器。服务未接通，或接通后接口格式不兼容时，会分别提示并退出。
+双击 `Start-PhotoScore-Lyrics.bat`。它先对配置地址发出 OCR 健康检查，识别本项目的 JSON 接口。服务就绪后打开校订器。服务未接通，或接通后接口格式不兼容时，会分别提示并退出。
 
 如果使用了其他服务端口或远程 HTTPS 地址，可以在 PowerShell 中设置地址后启动 BAT。服务开启了令牌验证时，在启动前为客户端设置同一个 `LYRIC_OCR_TOKEN`。
 
@@ -163,7 +161,6 @@ py -3.13 -m venv .venv-release
 - `GET /health` 返回服务状态和协议版本。
 - `POST /v1/ocr` 接收 `Content-Type: image/png` 和 PNG 文件原始字节。单图上限为 12 MiB、2400 万像素。
 - 返回 `{"protocol":1,"words":[{"text":"La","bounds":[12,8,40,22],"confidence":0.98,"line":0}]}`。四个坐标是裁图内的左、上、右、下边界。
-- 客户端连到 Audiveris-Bandscore 时会使用它的 `/ocr?model=lyrics&scripts=...` 接口，将返回的文字框转换为校订器使用的坐标。识别模型和分词方式取决于所连接的服务。
 
 ```sh
 curl --fail-with-body -H 'Content-Type: image/png' \
