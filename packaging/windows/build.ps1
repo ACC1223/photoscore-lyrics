@@ -36,6 +36,8 @@ try {
     Copy-Item -LiteralPath 'README.md', 'USAGE.md', 'ARCHITECTURE.md', 'LICENSE' -Destination $bundle
     $bat = [IO.File]::ReadAllText((Join-Path $PSScriptRoot 'Start-PhotoScore-Lyrics.bat'))
     [IO.File]::WriteAllText((Join-Path $bundle 'Start-PhotoScore-Lyrics.bat'), ($bat -replace '\r?\n', "`r`n"))
+    $launcher = [IO.File]::ReadAllText((Join-Path $PSScriptRoot 'Start-PhotoScore-Lyrics.ps1'))
+    [IO.File]::WriteAllText((Join-Path $bundle 'Start-PhotoScore-Lyrics.ps1'), $launcher, [Text.UTF8Encoding]::new($true))
     & $Python (Join-Path $PSScriptRoot 'notices.py') (Join-Path $bundle 'Third-Party-Licenses')
     if ($LASTEXITCODE -ne 0) { throw 'Could not collect distribution notices.' }
 

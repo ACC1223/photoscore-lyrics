@@ -896,7 +896,8 @@ class LyricEditor:
         self.cancel.clear()
         self.progress.configure(value=0, maximum=max(1, len(pages)))
         self.status.set(f"正在连接 OCR 服务 {self.ocr_url}")
-        client = OcrClient(self.ocr_url, self.ocr_token if self.ocr_url == self.ocr_token_url else None)
+        client = OcrClient(self.ocr_url, self.ocr_token if self.ocr_url == self.ocr_token_url else None,
+                           languages=languages)
         self.worker = Thread(target=self._scan, args=(client, self.project, pages, only_row, languages, keep_existing),
                              daemon=True)
         self.worker.start()

@@ -1,3 +1,4 @@
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from importlib.util import find_spec
 from io import BytesIO
 import socket
@@ -6,6 +7,7 @@ from time import monotonic, sleep
 from unittest import TestCase, skipUnless
 from unittest.mock import patch
 from urllib.error import HTTPError
+from urllib.parse import parse_qs, urlsplit
 from urllib.request import Request, urlopen
 
 from PIL import Image
@@ -20,6 +22,56 @@ class ClientUrlTests(TestCase):
         for url in ("file:///tmp/ocr", "http://user:password@example.com", "http://localhost:0", "http://localhost/?x=1"):
             with self.subTest(url=url), self.assertRaises(ValueError):
                 service_url(url)
+
+    def test_plain_health_without_lyrics_is_incompatible(self):
+        client = OcrClient("http://localhost:8872")
+        with (patch.object(client, "_request", return_value="ok detector english"),
+              self.assertRaisesRegex(ValueError, "已连接.*不兼容")):
+            client.check()
+
+    def test_audiveris_lyrics_over_http(self):
+        class Handler(BaseHTTPRequestHandler):
+            def respond(self, text):
+                body = text.encode("utf-8")
+                self.send_response(200)
+                self.send_header("Content-Type", "text/plain; charset=utf-8")
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+
+            def do_GET(self):
+                self.respond("ok det english lyrics=multilingual\n")
+
+            def do_POST(self):
+                self.server.received = (self.path, self.headers.get("Content-Type"))
+                self.rfile.read(int(self.headers.get("Content-Length", "0")))
+                self.respond("L\t0.9000\t10\t20\t40\t22\t春 La\n"
+                             "W\t10\t20\t15\t22\t春\t0.9700\n"
+                             "C\t10\t20\t15\t22\t春\n"
+                             "W\t30\t20\t20\t22\tLa\n")
+
+            def log_message(self, *_):
+                pass
+
+        with ThreadingHTTPServer(("127.0.0.1", 0), Handler) as server:
+            thread = Thread(target=server.serve_forever, daemon=True)
+            thread.start()
+            try:
+                client = OcrClient(f"http://127.0.0.1:{server.server_port}", timeout=5, languages=("zh", "en"))
+                client.check()
+                words = client.recognize(Image.new("L", (64, 64), "white"))
+                path, mime = server.received
+            finally:
+                server.shutdown()
+                thread.join(5)
+        endpoint = urlsplit(path)
+        self.assertEqual(endpoint.path, "/ocr")
+        self.assertEqual(parse_qs(endpoint.query), {"model": ["lyrics"], "scripts": ["kanji,latin,hyphen,punct"]})
+        self.assertEqual(mime, "image/png")
+        self.assertEqual(words, [
+            {"text": "春", "bounds": [10, 20, 25, 42], "confidence": .97, "line": 0},
+            {"text": "La", "bounds": [30, 20, 50, 42], "confidence": .9, "line": 0},
+        ])
 
 
 @skipUnless(find_spec("fastapi") and find_spec("uvicorn"), "Install the HTTP server dependencies")

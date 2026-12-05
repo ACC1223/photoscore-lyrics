@@ -14,6 +14,7 @@
 
 - 桌面软件使用 Windows x64 发布包，解压即可运行。准备一份由 PhotoScore 正常另存的 V5 OPT，以及对应的原谱 PDF、单页图片或本机 PhotoScore 扫描缓存。
 - OCR 服务可部署在本机，也可部署在另一台机器上。在 Windows 部署时使用 64 位 Python 3.13。也可用 Docker Compose 部署 CPU 版服务。第一次启动需要联网下载模型。
+- 已有带歌词模型的 Audiveris-Bandscore OCR 服务也可直接使用。
 - 本机服务默认使用 `http://127.0.0.1:8872`。
 
 ### 2. OCR 部署
@@ -39,6 +40,8 @@ py -3.13 -m venv .venv-ocr
 docker compose build
 ```
 
+已安装 Audiveris-Bandscore 的 PaddleOCR 服务时，可直接使用现有部署。 [Audiveris-Bandscore](https://github.com/hibikiwtnb/audiveris-bandscore)
+
 ### 3. OCR 启动
 
 Windows 部署在仓库目录执行以下命令，保持该窗口运行。看到服务监听 8872 后，再打开客户端。
@@ -60,13 +63,15 @@ docker compose logs ocr
 Invoke-RestMethod http://127.0.0.1:8872/health
 ```
 
+使用 Audiveris-Bandscore 时，把它的 OCR 服务监听端口设为 `8872`。例如在脚本所在目录、已激活的 PaddleOCR 环境中运行 `python .\paddle_ocr_server.py --port 8872 --device gpu:0`。其健康检查会返回包含 `lyrics=` 的纯文本。一个端口由一种服务监听。
+
 ### 4. 软件本体部署
 
-下载 `PhotoScore-Lyrics-v版本号-windows-x64.zip`，完整解压到一个目录。解压后，`Start-PhotoScore-Lyrics.bat` 和 `app` 文件夹应在同一层。Windows 发布包包含桌面端运行时和 PDF 渲染器。 [下载 Windows 发布包](https://github.com/ACC1223/photoscore-lyrics/releases/latest)
+下载 `PhotoScore-Lyrics-v版本号-windows-x64.zip`，完整解压到一个目录。保留 `Start-PhotoScore-Lyrics.bat`、同名的 PowerShell 脚本和 `app` 文件夹。Windows 发布包包含桌面端运行时和 PDF 渲染器。 [下载 Windows 发布包](https://github.com/ACC1223/photoscore-lyrics/releases/latest)
 
 ### 5. 启动
 
-双击 `Start-PhotoScore-Lyrics.bat`。它先对配置地址发出 OCR 健康检查，服务就绪后打开校订器。服务缺失、模型仍在加载或接口版本不匹配时，BAT 会提示并退出。
+双击 `Start-PhotoScore-Lyrics.bat`。它先对配置地址发出 OCR 健康检查，识别本项目的 JSON 接口或 Audiveris-Bandscore 的歌词接口。服务就绪后打开校订器。服务未接通，或接通后接口格式不兼容时，会分别提示并退出。
 
 如果使用了其他服务端口或远程 HTTPS 地址，可以在 PowerShell 中设置地址后启动 BAT。服务开启了令牌验证时，在启动前为客户端设置同一个 `LYRIC_OCR_TOKEN`。
 
@@ -120,6 +125,7 @@ py -3.13 -m venv .venv-release
 - `GET /health` 返回服务状态和协议版本。
 - `POST /v1/ocr` 接收 `Content-Type: image/png` 和 PNG 文件原始字节。单图上限为 12 MiB、2400 万像素。
 - 返回 `{"protocol":1,"words":[{"text":"La","bounds":[12,8,40,22],"confidence":0.98,"line":0}]}`。四个坐标是裁图内的左、上、右、下边界。
+- 客户端连到 Audiveris-Bandscore 时会使用它的 `/ocr?model=lyrics&scripts=...` 接口，将返回的文字框转换为校订器使用的坐标。识别模型和分词方式取决于所连接的服务。
 
 ```sh
 curl --fail-with-body -H 'Content-Type: image/png' \
