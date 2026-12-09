@@ -109,49 +109,96 @@ def _match_event_positions(raw_signatures, xml_signatures):
         (index + 1, index) for index in range(rightmost_omission, len(xml_signatures)))
 
 
+def _opt_voices(data, track):
+    voices = defaultdict(list)
+    for event in iter_opt_events(data, track):
+        heads = event.notehead_count
+        if heads:
+            voice = ((event.data[4] >> 3) & 3) + 1
+            raw = event.data[1]
+            voices[voice].append((event.offset, Fraction(2) ** (((raw >> 2) & 15) - 5), raw >> 6, heads))
+    return voices
+
+
+def _aligned_positions(raw_items, xml_items):
+    return _match_event_positions([item[1:] for item in raw_items], [tuple(item[1:]) for item in xml_items])
+
+
+def _paired_xml_voices(raw_staves, xml_voices):
+    # The PhotoScore export patch offsets lower voice numbers by the highest upper
+    # voice number. XML staff numbers describe where the notes are drawn.
+    candidates = set()
+    for offset in range(1, 5):
+        owners = tuple((0, voice) if voice <= offset else (1, voice - offset) for voice in xml_voices)
+        if all(_aligned_positions(raw_staves[staff].get(voice, ()), items)
+               for (staff, voice), items in zip(owners, xml_voices.values(), strict=True)):
+            candidates.add(owners)
+    if len(candidates) != 1:
+        return None
+    staves = ({}, {})
+    for (staff, voice), items in zip(candidates.pop(), xml_voices.values(), strict=True):
+        staves[staff][voice] = items
+    return staves
+
+
+def _xml_staff_count(part):
+    counts = {int(node.text or "0") for node in part.findall("measure/attributes/staves")}
+    if not counts:
+        return 1
+    if counts in ({1}, {2}):
+        return counts.pop()
+    raise ValueError("只支持 PhotoScore 导出的单谱表或固定双谱表乐器")
+
+
 def load_timeline(project: LyricProject, path: Path) -> Timeline:
     root = ET.parse(path).getroot()
     if root.tag != "score-partwise":
         raise ValueError("请选择由 PhotoScore 导出的分谱式 MusicXML")
     parts = root.findall("part")
     tracks = read_opt_tracks(project.data)[1:]
-    if len(parts) != len(tracks):
-        raise ValueError("MusicXML 和 OPT 的谱表数不同")
+    staff_counts = [_xml_staff_count(part) for part in parts]
+    if sum(staff_counts) != len(tracks):
+        raise ValueError(f"MusicXML 有 {sum(staff_counts)} 条谱表，OPT 有 {len(tracks)} 条谱表")
     names = {item.get("id"): (item.findtext("part-name") or "").strip()
              for item in root.findall("part-list/score-part")}
     lengths = []
     voices = {}
     by_offset = {}
     issues = {}
-    for track_index, (track, part) in enumerate(zip(tracks, parts, strict=True), start=1):
-        if track.name and names.get(part.get("id")) not in (track.name, track.abbreviation):
-            raise ValueError(f"MusicXML 与 OPT 的第 {track_index} 条谱表名称不同")
+    first = 0
+    for part, count in zip(parts, staff_counts, strict=True):
+        part_tracks = tracks[first:first + count]
+        track_indices = range(first + 1, first + count + 1)
+        first += count
+        for track_index, track in zip(track_indices, part_tracks, strict=True):
+            if track.name and names.get(part.get("id")) not in (track.name, track.abbreviation):
+                raise ValueError(f"MusicXML 与 OPT 的第 {track_index} 条谱表名称不同")
         bars, xml_voices = _xml_part(part)
         if lengths and len(bars) != len(lengths):
             raise ValueError("MusicXML 的各谱表小节数不同")
         lengths = [max(first, second) for first, second in zip(lengths, bars)] if lengths else bars
-        raw_voices = defaultdict(list)
-        for event in iter_opt_events(project.data, track):
-            heads = event.notehead_count
-            if heads:
-                voice = ((event.data[4] >> 3) & 3) + 1
-                raw = event.data[1]
-                raw_voices[voice].append((event.offset, Fraction(2) ** (((raw >> 2) & 15) - 5),
-                                          raw >> 6, heads))
-        for voice in raw_voices.keys() | xml_voices.keys():
-            key = (track_index, voice)
-            raw_items = raw_voices[voice]
-            xml_items = xml_voices[voice]
-            pairs = _match_event_positions([signature[1:] for signature in raw_items],
-                                           [tuple(signature[1:]) for signature in xml_items])
-            if len(pairs) != len(raw_items) or len(pairs) != len(xml_items):
-                issues[key] = f"{track.name} 声部 {voice} 的音符数、时值或和弦与 MusicXML 对照不一致"
-            if not pairs:
-                continue
-            aligned = tuple(replace(xml_items[xml_index][0], offset=raw_items[raw_index][0])
-                            for raw_index, xml_index in pairs)
-            voices[key] = aligned
-            by_offset.update({note.offset: note for note in aligned})
+        raw_staves = [_opt_voices(project.data, track) for track in part_tracks]
+        xml_staves = (xml_voices,) if count == 1 else _paired_xml_voices(raw_staves, xml_voices)
+        if xml_staves is None:
+            for track_index, raw_voices in zip(track_indices, raw_staves, strict=True):
+                for voice in raw_voices:
+                    issues[track_index, voice] = "无法核对 MusicXML 双谱表乐器中该声部的原始谱表"
+            continue
+        for track_index, track, raw_voices, xml_voices in zip(
+                track_indices, part_tracks, raw_staves, xml_staves, strict=True):
+            for voice in raw_voices.keys() | xml_voices.keys():
+                key = (track_index, voice)
+                raw_items = raw_voices.get(voice, ())
+                xml_items = xml_voices.get(voice, ())
+                pairs = _aligned_positions(raw_items, xml_items)
+                if len(pairs) != len(raw_items) or len(pairs) != len(xml_items):
+                    issues[key] = f"{track.name} 声部 {voice} 的音符数、时值或和弦与 MusicXML 对照不一致"
+                if not pairs:
+                    continue
+                aligned = tuple(replace(xml_items[xml_index][0], offset=raw_items[raw_index][0])
+                                for raw_index, xml_index in pairs)
+                voices[key] = aligned
+                by_offset.update({note.offset: note for note in aligned})
     if not voices or not lengths:
         raise ValueError("MusicXML 和 OPT 没有一致的声部时序")
     starts = [Fraction(0)]
