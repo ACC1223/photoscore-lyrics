@@ -33,7 +33,7 @@ try {
     if ($LASTEXITCODE -ne 0) { throw 'PyInstaller failed.' }
 
     Move-Item -LiteralPath (Join-Path $work 'frozen/PhotoScore-Lyrics') -Destination (Join-Path $bundle 'app')
-    Copy-Item -LiteralPath 'README.md', 'USAGE.md', 'ARCHITECTURE.md', 'LICENSE' -Destination $bundle
+    Copy-Item -LiteralPath 'README.md', 'README.en.md', 'USAGE.md', 'USAGE.en.md', 'ARCHITECTURE.md', 'LICENSE' -Destination $bundle
     $bat = [IO.File]::ReadAllText((Join-Path $PSScriptRoot 'Start-PhotoScore-Lyrics.bat'))
     [IO.File]::WriteAllText((Join-Path $bundle 'Start-PhotoScore-Lyrics.bat'), ($bat -replace '\r?\n', "`r`n"))
     $launcher = [IO.File]::ReadAllText((Join-Path $PSScriptRoot 'Start-PhotoScore-Lyrics.ps1'))

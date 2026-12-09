@@ -9,6 +9,7 @@ from pathlib import Path
 from struct import Struct, pack, unpack_from
 import sys
 
+from .i18n import gettext
 from .native_opt import (LYRIC_OPCODE, MANUSCRIPT_PREFIX, NativeLyric, encode_opt_lyric,
                          iter_opt_events, read_opt_tracks)
 
@@ -85,7 +86,7 @@ def _page_layout(data: bytes, secondary_id: int) -> PageLayout:
     geometry = []
     start = 4
     if len(data) < start + 24:
-        raise ValueError("PhotoScore 页面数据不完整")
+        raise ValueError(gettext("PhotoScore 页面数据不完整"))
     dx, dy = unpack_from("<ii", data, len(data) - 8)
     while start + 24 <= len(data):
         count = unpack_from("<I", data, start)[0]
@@ -108,7 +109,7 @@ def _page_layout(data: bytes, secondary_id: int) -> PageLayout:
             break
         geometry.append(((left, top, right, bottom), lines))
         start = end
-    raise ValueError("无法读取此页的谱表位置和符号框")
+    raise ValueError(gettext("无法读取此页的谱表位置和符号框"))
 
 
 def _match_staff_markers(geometry, boxes, dy):
@@ -155,7 +156,7 @@ def _page_staff_streams(source, tracks, page):
 
 def _match_page_staves(source, tracks, page, layout, dpi):
     if dpi <= 0:
-        raise ValueError("此页缺少有效的扫描 DPI")
+        raise ValueError(gettext("此页缺少有效的扫描 DPI"))
     candidates = _page_staff_streams(source, tracks, page)
     # The system header stores vertical positions at 63.5 units per inch.
     expected = [round(staff.bounds[1] * 63.5 / dpi) for staff in layout.staves]

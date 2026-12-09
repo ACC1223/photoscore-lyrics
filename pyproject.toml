@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "photoscore-lyrics"
-version = "0.1.1"
+version = "0.1.2"
 description = "Multilingual lyric OCR and correction for PhotoScore OPT scores"
 readme = "README.md"
 requires-python = ">=3.11"

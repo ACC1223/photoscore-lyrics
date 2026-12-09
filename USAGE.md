@@ -1,5 +1,9 @@
 # PhotoScore Lyrics 复制与导出歌词
 
+[English user guide](USAGE.en.md) · [English README](README.en.md)
+
+在「界面语言 / Language」菜单可切换简体中文和 English。重开软件后生效。
+
 ## 跨声部复制
 
 适合两个声部唱同样的词、谱面只在一个声部印了歌词的情况。工具按小节和拍位复制，也会核对每个字覆盖的时长。

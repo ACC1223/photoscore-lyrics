@@ -6,6 +6,7 @@ from fractions import Fraction
 from pathlib import Path
 import xml.etree.ElementTree as ET
 
+from .i18n import gettext
 from .lyric_project import LyricEntry, LyricProject
 from .native_opt import iter_opt_events, read_opt_tracks
 
@@ -147,18 +148,20 @@ def _xml_staff_count(part):
         return 1
     if counts in ({1}, {2}):
         return counts.pop()
-    raise ValueError("只支持 PhotoScore 导出的单谱表或固定双谱表乐器")
+    raise ValueError(gettext("只支持 PhotoScore 导出的单谱表或固定双谱表乐器"))
 
 
 def load_timeline(project: LyricProject, path: Path) -> Timeline:
     root = ET.parse(path).getroot()
     if root.tag != "score-partwise":
-        raise ValueError("请选择由 PhotoScore 导出的分谱式 MusicXML")
+        raise ValueError(gettext("请选择由 PhotoScore 导出的分谱式 MusicXML"))
     parts = root.findall("part")
     tracks = read_opt_tracks(project.data)[1:]
     staff_counts = [_xml_staff_count(part) for part in parts]
-    if sum(staff_counts) != len(tracks):
-        raise ValueError(f"MusicXML 有 {sum(staff_counts)} 条谱表，OPT 有 {len(tracks)} 条谱表")
+    xml_staves = sum(staff_counts)
+    if xml_staves != len(tracks):
+        raise ValueError(gettext("MusicXML 有 {xml_staves} 条谱表，OPT 有 {opt_staves} 条谱表",
+                                 xml_staves=xml_staves, opt_staves=len(tracks)))
     names = {item.get("id"): (item.findtext("part-name") or "").strip()
              for item in root.findall("part-list/score-part")}
     lengths = []
@@ -172,17 +175,17 @@ def load_timeline(project: LyricProject, path: Path) -> Timeline:
         first += count
         for track_index, track in zip(track_indices, part_tracks, strict=True):
             if track.name and names.get(part.get("id")) not in (track.name, track.abbreviation):
-                raise ValueError(f"MusicXML 与 OPT 的第 {track_index} 条谱表名称不同")
+                raise ValueError(gettext("MusicXML 与 OPT 的第 {staff} 条谱表名称不同", staff=track_index))
         bars, xml_voices = _xml_part(part)
         if lengths and len(bars) != len(lengths):
-            raise ValueError("MusicXML 的各谱表小节数不同")
+            raise ValueError(gettext("MusicXML 的各谱表小节数不同"))
         lengths = [max(first, second) for first, second in zip(lengths, bars)] if lengths else bars
         raw_staves = [_opt_voices(project.data, track) for track in part_tracks]
         xml_staves = (xml_voices,) if count == 1 else _paired_xml_voices(raw_staves, xml_voices)
         if xml_staves is None:
             for track_index, raw_voices in zip(track_indices, raw_staves, strict=True):
                 for voice in raw_voices:
-                    issues[track_index, voice] = "无法核对 MusicXML 双谱表乐器中该声部的原始谱表"
+                    issues[track_index, voice] = gettext("无法核对 MusicXML 双谱表乐器中该声部的原始谱表")
             continue
         for track_index, track, raw_voices, xml_voices in zip(
                 track_indices, part_tracks, raw_staves, xml_staves, strict=True):
@@ -192,7 +195,7 @@ def load_timeline(project: LyricProject, path: Path) -> Timeline:
                 xml_items = xml_voices.get(voice, ())
                 pairs = _aligned_positions(raw_items, xml_items)
                 if len(pairs) != len(raw_items) or len(pairs) != len(xml_items):
-                    issues[key] = f"{track.name} 声部 {voice} 的音符数、时值或和弦与 MusicXML 对照不一致"
+                    issues[key] = gettext("{name} 声部 {voice} 的音符数、时值或和弦与 MusicXML 对照不一致", name=track.name, voice=voice)
                 if not pairs:
                     continue
                 aligned = tuple(replace(xml_items[xml_index][0], offset=raw_items[raw_index][0])
@@ -200,7 +203,7 @@ def load_timeline(project: LyricProject, path: Path) -> Timeline:
                 voices[key] = aligned
                 by_offset.update({note.offset: note for note in aligned})
     if not voices or not lengths:
-        raise ValueError("MusicXML 和 OPT 没有一致的声部时序")
+        raise ValueError(gettext("MusicXML 和 OPT 没有一致的声部时序"))
     starts = [Fraction(0)]
     for length in lengths:
         starts.append(starts[-1] + length)
@@ -211,7 +214,7 @@ def _span_end(timing, note, source, explicit=None):
     if explicit is not None:
         through = timing.by_offset.get(explicit)
         if through is None or through not in source or timing.start(through) < timing.start(note):
-            raise ValueError("歌词的延伸音符无有效时序")
+            raise ValueError(gettext("歌词的延伸音符无有效时序"))
         return timing.end(through)
     end = timing.end(note)
     if note.tied_out:
@@ -242,10 +245,10 @@ def _cover(timing, notes, start, end):
 def copy_across_voices(project: LyricProject, timing: Timeline, source, target, verse: int, *,
                        page=None) -> CopyResult:
     if source == target:
-        raise ValueError("请选择不同的目标声部")
+        raise ValueError(gettext("请选择不同的目标声部"))
     for voice in (source, target):
         if voice not in timing.voices:
-            raise ValueError(timing.issues.get(voice, "此声部缺少 MusicXML 时序"))
+            raise ValueError(timing.issues.get(voice, gettext("此声部缺少 MusicXML 时序")))
     src = timing.voices[source]
     dst = timing.voices[target]
     source_offsets = {note.offset: note for note in src}
@@ -264,14 +267,14 @@ def copy_across_voices(project: LyricProject, timing: Timeline, source, target, 
                 source_page, source_row, note = anchor
                 staff = project.pages[source_page - 1].rows[source_row - 1].track_index
                 if (staff, note.voice) == source:
-                    conflicts.append(f"第 {entry.page} 页 ·「{entry.text}」缺少可验证的源拍位")
+                    conflicts.append(gettext("第 {page} 页 ·「{text}」缺少可验证的源拍位", page=entry.page, text=entry.text))
             continue
         beginning = timing.start(raw)
         end = _span_end(timing, raw, src, entry.through_offset)
         covered = _cover(timing, dst, beginning, end) if end > beginning and not raw.grace else []
         if (not covered or any(note.offset in occupied for note in covered)
                 or covered[0].offset not in project.notes or covered[-1].offset not in project.notes):
-            conflicts.append(f"第 {raw.bar} 小节 ·「{entry.text}」的目标节奏或歌词需要核对")
+            conflicts.append(gettext("第 {bar} 小节 ·「{text}」的目标节奏或歌词需要核对", bar=raw.bar, text=entry.text))
             continue
         anchor = covered[0].offset
         end_anchor = covered[-1].offset

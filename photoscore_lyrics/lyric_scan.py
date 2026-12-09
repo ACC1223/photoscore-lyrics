@@ -6,6 +6,7 @@ from math import ceil, floor
 import re
 from unicodedata import east_asian_width, normalize
 
+from .i18n import gettext
 from .lyric_project import DEFAULT_LANGUAGES, Bounds, LyricEntry, LyricPage, StaffRow
 
 
@@ -147,7 +148,7 @@ def scan_page(engine, raster, scale, page: LyricPage, *, only_row=None, stop=lam
         raise ValueError(page.error)
     rows = [row for row in page.rows if row.notes and (only_row is None or row.index == only_row)]
     if not rows:
-        raise ValueError("此扫描范围没有可挂接的音符")
+        raise ValueError(gettext("此扫描范围没有可挂接的音符"))
     proposals = []
     for row in rows:
         if stop():

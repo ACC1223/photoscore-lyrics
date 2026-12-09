@@ -1,5 +1,7 @@
 # PhotoScore Lyrics
 
+[English README](README.en.md) · [English user guide](USAGE.en.md)
+
 从原谱图识别歌词，挂到 PhotoScore `.opt` 里已有的音符上。桌面校订器和 PaddleOCR 服务分别安装，使用 HTTP 连接。支持简体中文、繁体中文、英文和日文，可以在同一行混排扫描。
 
 见 [工作原理](ARCHITECTURE.md)，了解服务如何识别裁图、歌词如何挂到音符以及 OPT 如何写回。
@@ -168,6 +170,8 @@ py -3.13 -m venv .venv-release
 ```
 
 ## 校订与导出
+
+桌面菜单「界面语言 / Language」可选简体中文或 English，重新打开软件后生效。OCR 识别语言在扫描对话框中单独选择。也可以从源码启动时传入 `--language en`，或在启动前设置 `PHOTOSCORE_LYRICS_LANGUAGE=en`，只覆盖本次启动的界面语言。
 
 1. 在 PhotoScore 里正常另存为 V5 `Manscrpt` 类型的 OPT 文件。打开校订器并选择该文件。
 2. Windows 上会尝试读取当前用户的 PhotoScore 扫描缓存。也可点「选择原谱」提供同页序的 PDF，单页谱可以提供图片。扫描时只把谱表下方的裁图发给配置的 OCR 服务，页面匹配、校订工程和 OPT 读写都在客户端完成。

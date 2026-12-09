@@ -5,6 +5,7 @@ import os
 from pathlib import Path
 import sys
 
+from .i18n import LANGUAGES, set_language, startup_language
 from .ocr_client import service_url
 from .ocr_protocol import DEFAULT_OCR_URL
 
@@ -35,7 +36,9 @@ def main(argv=None):
     parser.add_argument("--cache", type=Path, help="PhotoScore MusicPages_v5 directory")
     parser.add_argument("--ocr-url", default=os.environ.get("LYRIC_OCR_URL", DEFAULT_OCR_URL),
                         help="Base address of the OCR service")
+    parser.add_argument("--language", choices=LANGUAGES, help="Desktop interface language for this session")
     options = parser.parse_args(argv)
+    set_language(startup_language(options.language))
     try:
         address = service_url(options.ocr_url)
     except ValueError as error:

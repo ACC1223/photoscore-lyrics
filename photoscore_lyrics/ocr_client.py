@@ -8,6 +8,7 @@ from urllib.error import HTTPError, URLError
 from urllib.parse import urlencode, urlsplit
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 
+from .i18n import gettext
 from .ocr_protocol import MAX_JSON_BYTES, MAX_PNG_BYTES, OCR_PROTOCOL
 
 AUDIVERIS_HEALTH = re.compile(r"ok\s+\S+\s+\S+\s+lyrics=\S+")
@@ -31,7 +32,7 @@ def service_url(value: str) -> str:
             return url.geturl().rstrip("/")
     except ValueError:
         pass
-    raise ValueError("请输入 OCR 服务的 HTTP 或 HTTPS 地址，例如 http://127.0.0.1:8872")
+    raise ValueError(gettext("请输入 OCR 服务的 HTTP 或 HTTPS 地址，例如 http://127.0.0.1:8872"))
 
 
 class OcrClient:
@@ -56,15 +57,15 @@ class OcrClient:
             with self.opener.open(request, timeout=self.timeout) as response:
                 raw = response.read(MAX_JSON_BYTES + 1)
             if len(raw) > MAX_JSON_BYTES:
-                raise ValueError("OCR 服务响应过大")
+                raise ValueError(gettext("OCR 服务响应过大"))
             return raw.decode("utf-8")
         except HTTPError as error:
             error.close()
-            raise ValueError(f"OCR 服务请求失败（HTTP {error.code}），请检查服务日志和连接设置") from error
+            raise ValueError(gettext("OCR 服务请求失败（HTTP {code}），请检查服务日志和连接设置", code=error.code)) from error
         except (URLError, TimeoutError, OSError) as error:
-            raise ValueError(f"无法连接 OCR 服务 {self.url}，请确认服务已启动并检查端口") from error
+            raise ValueError(gettext("无法连接 OCR 服务 {url}，请确认服务已启动并检查端口", url=self.url)) from error
         except UnicodeError as error:
-            raise ValueError("OCR 服务返回了无法读取的文字编码") from error
+            raise ValueError(gettext("OCR 服务返回了无法读取的文字编码")) from error
 
     def check(self):
         self.backend = None
@@ -74,14 +75,14 @@ class OcrClient:
             return
         reply = _json_reply(raw)
         if reply.get("status") != "ok":
-            raise ValueError("OCR 服务已连接，但尚未就绪")
+            raise ValueError(gettext("OCR 服务已连接，但尚未就绪"))
         self.backend = "photoscore"
 
     def recognize(self, raster):
         buffer = BytesIO()
         raster.save(buffer, format="PNG")
         if buffer.tell() > MAX_PNG_BYTES:
-            raise ValueError("谱表裁图超过 OCR 服务的 12 MB 上限")
+            raise ValueError(gettext("谱表裁图超过 OCR 服务的 12 MB 上限"))
         if self.backend is None:
             self.check()
         if self.backend == "audiveris":
@@ -90,7 +91,7 @@ class OcrClient:
         else:
             words = _json_reply(self._request("/v1/ocr", buffer.getvalue())).get("words")
         if not isinstance(words, list) or any(not _is_word(word) for word in words):
-            raise ValueError("OCR 服务返回了无法读取的文字或坐标")
+            raise ValueError(gettext("OCR 服务返回了无法读取的文字或坐标"))
         return words
 
 
@@ -98,10 +99,10 @@ def _json_reply(raw):
     try:
         payload = json.loads(raw)
     except json.JSONDecodeError as error:
-        raise ValueError("OCR 服务已连接，但接口格式不兼容") from error
+        raise ValueError(gettext("OCR 服务已连接，但接口格式不兼容")) from error
     if (not isinstance(payload, dict) or type(payload.get("protocol")) is not int
             or payload["protocol"] != OCR_PROTOCOL):
-        raise ValueError("OCR 服务已连接，但接口版本不兼容")
+        raise ValueError(gettext("OCR 服务已连接，但接口版本不兼容"))
     return payload
 
 
@@ -126,7 +127,7 @@ def _audiveris_words(raw):
             elif kind != "C" or len(fields) != 5 or line < 0:
                 raise ValueError("Unexpected OCR record")
     except (ValueError, OverflowError) as error:
-        raise ValueError("Audiveris OCR 服务返回了无法读取的歌词记录") from error
+        raise ValueError(gettext("Audiveris OCR 服务返回了无法读取的歌词记录")) from error
     return words
 
 

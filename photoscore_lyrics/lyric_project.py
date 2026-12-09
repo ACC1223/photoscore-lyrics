@@ -5,6 +5,7 @@ from hashlib import sha256
 import json
 from pathlib import Path
 
+from .i18n import gettext
 from .cache import read_raster, read_scan
 from .files import write_bytes
 from .native_lyric_patch import (PAGE_HEADER, LyricAttachment, _match_page_staves, _page_layout,
@@ -134,14 +135,15 @@ class LyricProject:
                 path = folder / f"Scan{page.cache_index:04x}"
                 if path.is_file():
                     return read_scan(path), 1.0
-            raise ValueError(f"第 {page.number} 页缺少对应扫描图，请选择原谱 PDF 或图片")
+            raise ValueError(gettext("第 {page} 页缺少对应扫描图，请选择原谱 PDF 或图片", page=page.number))
         if self.image_source.suffix.lower() == ".pdf":
             image, page_count = read_pdf_page(self.image_source, page_number)
             if page_count != len(self.pages):
-                raise ValueError(f"原谱 PDF 有 {page_count} 页，OPT 有 {len(self.pages)} 页")
+                raise ValueError(gettext("原谱 PDF 有 {pdf_pages} 页，OPT 有 {opt_pages} 页",
+                                         pdf_pages=page_count, opt_pages=len(self.pages)))
             return image, page.dpi / 300
         if len(self.pages) != 1:
-            raise ValueError("图片输入适用于单页乐谱，多页乐谱可使用缓存或同页序的 PDF")
+            raise ValueError(gettext("图片输入适用于单页乐谱，多页乐谱可使用缓存或同页序的 PDF"))
         return read_raster(self.image_source), 1.0
 
     def entries_after_scan(self, entries, page, proposals, only_row=None, *, keep_existing=False):
@@ -218,9 +220,9 @@ class LyricProject:
 
     def save(self, path: Path):
         if not path.name.lower().endswith(".lyrics.json"):
-            raise ValueError("歌词工程文件名须以 .lyrics.json 结尾")
+            raise ValueError(gettext("歌词工程文件名须以 .lyrics.json 结尾"))
         if path.exists() and self.score.samefile(path):
-            raise ValueError("请选择独立于原始 OPT 的歌词工程文件")
+            raise ValueError(gettext("请选择独立于原始 OPT 的歌词工程文件"))
         payload = {
             "version": 1, "score": str(self.score), "sha256": self.fingerprint,
             "cache": str(self.cache) if self.cache is not None else None,
@@ -236,11 +238,11 @@ class LyricProject:
     def open(cls, path: Path):
         payload = json.loads(path.read_text(encoding="utf-8-sig"))
         if payload["version"] != 1:
-            raise ValueError("此歌词工程使用了其他版本")
+            raise ValueError(gettext("此歌词工程使用了其他版本"))
         project = cls(Path(payload["score"]), Path(payload["cache"]) if payload.get("cache") else None,
                       Path(payload["image_source"]) if payload.get("image_source") else None)
         if project.fingerprint != payload["sha256"]:
-            raise ValueError("原始 OPT 已变动，请用创建工程时的 OPT 打开")
+            raise ValueError(gettext("原始 OPT 已变动，请用创建工程时的 OPT 打开"))
         unique = set()
         entries = []
         for item in payload["lyrics"]:
@@ -252,21 +254,21 @@ class LyricProject:
             if not (1 <= entry.page <= len(project.pages)
                     and 1 <= entry.row <= len(project.pages[entry.page - 1].rows) and 1 <= entry.verse <= 99
                     and entry.status in {"original", "manual", "unassigned", "draft", "review", "deleted"}):
-                raise ValueError("歌词工程包含无效的页码、谱表或段落")
+                raise ValueError(gettext("歌词工程包含无效的页码、谱表或段落"))
             if entry.note_offset is not None:
                 anchor = project.notes.get(entry.note_offset)
                 pair = (entry.note_offset, entry.verse)
                 if anchor is None or anchor[:2] != (entry.page, entry.row) or pair in unique:
-                    raise ValueError("歌词工程包含无效或重复的音符挂接")
+                    raise ValueError(gettext("歌词工程包含无效或重复的音符挂接"))
                 unique.add(pair)
             entries.append(entry)
         project.entries = entries
         languages = payload.get("scan_languages", DEFAULT_LANGUAGES)
         if not isinstance(languages, (list, tuple)) or not languages:
-            raise ValueError("歌词工程包含无效的扫描语言")
+            raise ValueError(gettext("歌词工程包含无效的扫描语言"))
         project.scan_languages = tuple(code for code, _ in LYRIC_LANGUAGES if code in languages)
         if len(project.scan_languages) != len(languages):
-            raise ValueError("歌词工程包含无效的扫描语言")
+            raise ValueError(gettext("歌词工程包含无效的扫描语言"))
         project.timing_source = Path(payload["timing_source"]) if payload.get("timing_source") else None
         project.scanned_pages = set(payload.get("scanned_pages", []))
         project.scan_issues = {int(page): message for page, message in payload.get("scan_issues", {}).items()}
@@ -275,10 +277,10 @@ class LyricProject:
 
 def _read_layout(source: bytes) -> tuple[LyricPage, ...]:
     if not source.startswith(MANUSCRIPT_PREFIX):
-        raise ValueError("请选择 PhotoScore 正常另存的 V5 OPT 文件")
+        raise ValueError(gettext("请选择 PhotoScore 正常另存的 V5 OPT 文件"))
     tracks = read_opt_tracks(source)
     if len(tracks) < 2:
-        raise ValueError("OPT 没有可校对的谱表")
+        raise ValueError(gettext("OPT 没有可校对的谱表"))
     track_indices = {track: index for index, track in enumerate(tracks)}
     pages = []
     for page, (position, end, secondary) in enumerate(_pages(source, tracks[-1].event_end), start=1):
@@ -294,12 +296,12 @@ def _read_layout(source: bytes) -> tuple[LyricPage, ...]:
         for row, (staff, match) in enumerate(zip(layout.staves, aligned, strict=True), start=1):
             bounds = layout.scan_bounds(staff.bounds)
             if staff.line_count != 5 or staff.box_range is None:
-                error = "此谱表没有已匹配的五线谱符号框"
+                error = gettext("此谱表没有已匹配的五线谱符号框")
                 rows.append(StaffRow(row, None, "", bounds, (), error))
                 continue
             first, limit = staff.box_range
             if match is None:
-                rows.append(StaffRow(row, None, "", bounds, (), "此谱表的音符与符号框无法唯一对应"))
+                rows.append(StaffRow(row, None, "", bounds, (), gettext("此谱表的音符与符号框无法唯一对应")))
                 continue
             track, events = match
             notes = []
